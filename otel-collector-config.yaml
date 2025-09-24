@@ -1,0 +1,40 @@
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+      grpc:
+        endpoint: 0.0.0.0:4317
+
+processors:
+  deltatocumulative:
+    max_stale: 30m
+  resource:
+    attributes:
+      - key: environment
+        value: "development"
+        action: insert
+
+exporters:
+  debug:
+    verbosity: detailed
+  prometheus:
+    endpoint: 0.0.0.0:8889
+    resource_to_telemetry_conversion:
+      enabled: true
+  otlp:
+    endpoint: "jaeger:4317"
+    tls:
+      insecure: true
+
+service:
+  pipelines:
+    metrics:
+      receivers: [otlp]
+      processors: [deltatocumulative, resource]
+      # Share metrics file for prom
+      exporters: [ prometheus, debug ]
+    traces:
+      receivers: [otlp]
+      # Send traces to jaeger via grpc otlp
+      exporters: [ otlp, debug ]
