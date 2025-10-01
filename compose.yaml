@@ -1,5 +1,6 @@
 services:
   prometheus:
+    restart: unless-stopped
     image: prom/prometheus:v3.6.0
     labels:
       - traefik.enable=true
@@ -14,22 +15,30 @@ services:
     networks:
       - dev-o10r-network
   collector:
+    restart: unless-stopped
     environment:
       OTEL_METRIC_EXPORT_INTERVAL: 1000
       OTEL_SERVICE_NAME: o10r
-    image: otel/opentelemetry-collector-contrib:latest
+    image: otel/opentelemetry-collector-contrib:0.99.0
     labels:
       - traefik.enable=true
-      - traefik.http.routers.collector.rule=Host(`collector.o10r.io`)
-      - traefik.http.routers.collector.tls=true
-      - traefik.http.routers.collector.entrypoints=https
-      - traefik.http.services.collector.loadbalancer.server.port=8889
+      - traefik.http.routers.collector-metrics.rule=Host(`collector-metrics.o10r.io`)
+      - traefik.http.routers.collector-metrics.tls=true
+      - traefik.http.routers.collector-metrics.entrypoints=https
+      - traefik.http.routers.collector-metrics.service=collector-metrics
+      - traefik.http.services.collector-metrics.loadbalancer.server.port=8889
+      - traefik.http.routers.collector-otlp.rule=Host(`collector-otlp.o10r.io`)
+      - traefik.http.routers.collector-otlp.tls=true
+      - traefik.http.routers.collector-otlp.entrypoints=https
+      - traefik.http.routers.collector-otlp.service=collector-otlp
+      - traefik.http.services.collector-otlp.loadbalancer.server.port=4318
     command: [ "--config=/etc/otel-collector-config.yaml" ]
     volumes:
       - ./otel-collector-config.yaml:/etc/otel-collector-config.yaml
-    ports:
-      - "4318:4318" # OTLP http receiver
-      - "4317:4317" # OTLP grpc receiver
+    expose:
+      - "4318" # OTLP http receiver
+      - "4317" # OTLP grpc receiver
+      - "8889" # Share Prom metrics
     networks:
       - dev-o10r-network
   jaeger:
@@ -44,6 +53,81 @@ services:
     networks:
       - dev-o10r-network
     restart: unless-stopped
+  grafana:
+    environment:
+      - GF_PATHS_PROVISIONING=/etc/grafana/provisioning
+      - GF_AUTH_ANONYMOUS_ENABLED=true
+      - GF_AUTH_ANONYMOUS_ORG_ROLE=Admin
+      - GF_FEATURE_TOGGLES_ENABLE=alertingSimplifiedRouting,alertingQueryAndExpressionsStepMode
+    entrypoint:
+      - sh
+      - -euc
+      - |
+        mkdir -p /etc/grafana/provisioning/datasources
+        cat <<EOF > /etc/grafana/provisioning/datasources/ds.yaml
+        apiVersion: 1
+        datasources:
+        - name: Tempo
+          type: tempo
+          access: proxy
+          orgId: 1
+          url: http://tempo:3200
+          basicAuth: false
+          isDefault: false
+          version: 1
+          editable: true
+        - name: Loki
+          type: loki
+          access: proxy
+          orgId: 1
+          url: http://loki:3100
+          basicAuth: false
+          isDefault: true
+          version: 1
+          editable: false
+        EOF
+        /run.sh
+    image: grafana/grafana:latest
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.grafana.rule=Host(`grafana.o10r.io`)
+      - traefik.http.routers.grafana.tls=true
+      - traefik.http.routers.grafana.entrypoints=https
+    restart: unless-stopped
+    networks:
+      - dev-o10r-network
+  loki:
+    image: grafana/loki:latest
+    command: -config.file=/etc/loki/local-config.yaml
+    restart: unless-stopped
+    networks:
+      - dev-o10r-network
+  # Tempo runs as user 10001, and docker compose creates the volume as root.
+  # As such, we need to chown the volume in order for Tempo to start correctly.
+  init-tempo:
+    image: &tempoImage grafana/tempo:latest
+    user: root
+    entrypoint:
+      - "chown"
+      - "10001:10001"
+      - "/var/tempo"
+    volumes:
+      - ./tempo-data:/var/tempo
+    restart: unless-stopped
+    networks:
+      - dev-o10r-network
+  tempo:
+    image: *tempoImage
+    command: [ "-config.file=/etc/tempo.yaml" ]
+    volumes:
+      - ./tempo.yaml:/etc/tempo.yaml
+      - ./tempo-data:/var/tempo
+    depends_on:
+      - init-tempo
+    restart: unless-stopped
+    networks:
+      - dev-o10r-network
+
 
 networks:
   dev-o10r-network:

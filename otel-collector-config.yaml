@@ -3,12 +3,17 @@ receivers:
     protocols:
       http:
         endpoint: 0.0.0.0:4318
+        cors:
+          allowed_origins:
+            - "https://pp.o10r.io"
+          allowed_headers:
+            - "Content-Type"
+            - "traceparent"
+            - "tracestate"
       grpc:
         endpoint: 0.0.0.0:4317
 
 processors:
-  deltatocumulative:
-    max_stale: 30m
   resource:
     attributes:
       - key: environment
@@ -22,19 +27,31 @@ exporters:
     endpoint: 0.0.0.0:8889
     resource_to_telemetry_conversion:
       enabled: true
-  otlp:
-    endpoint: "jaeger:4317"
+  otlp/tempo:
+    endpoint: tempo:4317
+    tls:
+      insecure: true
+  loki:
+    endpoint: http://loki:3100/loki/api/v1/push
+    tls:
+      insecure: true
+  otlp/jaeger:
+    endpoint: jaeger:4317
     tls:
       insecure: true
 
 service:
   pipelines:
     metrics:
-      receivers: [otlp]
-      processors: [deltatocumulative, resource]
+      receivers: [ otlp ]
+      processors: [ resource ]
       # Share metrics file for prom
       exporters: [ prometheus, debug ]
     traces:
-      receivers: [otlp]
+      receivers: [ otlp ]
       # Send traces to jaeger via grpc otlp
-      exporters: [ otlp, debug ]
+      exporters: [ otlp/jaeger, otlp/tempo, debug ]
+    logs:
+      receivers: [ otlp ]
+      # Send traces to jaeger via grpc otlp
+      exporters: [ loki, debug ]
