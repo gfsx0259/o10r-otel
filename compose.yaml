@@ -4,7 +4,7 @@ services:
     image: prom/prometheus:v3.6.0
     labels:
       - traefik.enable=true
-      - traefik.http.routers.prom.rule=Host(`prom.o10r.io`)
+      - traefik.http.routers.prom.rule=Host(`prom.leadmarket.io`)
       - traefik.http.routers.prom.tls=true
       - traefik.http.routers.prom.entrypoints=https
     command:
@@ -13,7 +13,7 @@ services:
     volumes:
       - ./prometheus.yaml:/etc/prometheus/prometheus.yaml
     networks:
-      - dev-o10r-network
+      - dev-leadmarket-network
   collector:
     restart: unless-stopped
     environment:
@@ -22,12 +22,12 @@ services:
     image: otel/opentelemetry-collector-contrib:0.99.0
     labels:
       - traefik.enable=true
-      - traefik.http.routers.collector-metrics.rule=Host(`collector-metrics.o10r.io`)
+      - traefik.http.routers.collector-metrics.rule=Host(`collector-metrics.leadmarket.io`)
       - traefik.http.routers.collector-metrics.tls=true
       - traefik.http.routers.collector-metrics.entrypoints=https
       - traefik.http.routers.collector-metrics.service=collector-metrics
       - traefik.http.services.collector-metrics.loadbalancer.server.port=8889
-      - traefik.http.routers.collector-otlp.rule=Host(`collector-otlp.o10r.io`)
+      - traefik.http.routers.collector-otlp.rule=Host(`collector-otlp.leadmarket.io`)
       - traefik.http.routers.collector-otlp.tls=true
       - traefik.http.routers.collector-otlp.entrypoints=https
       - traefik.http.routers.collector-otlp.service=collector-otlp
@@ -40,19 +40,19 @@ services:
       - "4317" # OTLP grpc receiver
       - "8889" # Share Prom metrics
     networks:
-      - dev-o10r-network
-  jaeger:
-    container_name: pp-concept-trace
-    image: jaegertracing/jaeger:2.10.0
-    labels:
-      - traefik.enable=true
-      - traefik.http.services.jaeger.loadbalancer.server.port=16686
-      - traefik.http.routers.jaeger.rule=Host(`jaeger.o10r.io`)
-      - traefik.http.routers.jaeger.tls=true
-      - traefik.http.routers.jaeger.entrypoints=https
-    networks:
-      - dev-o10r-network
-    restart: unless-stopped
+      - dev-leadmarket-network
+#  jaeger:
+#    container_name: pp-concept-trace
+#    image: jaegertracing/jaeger:2.10.0
+#    labels:
+#      - traefik.enable=true
+#      - traefik.http.services.jaeger.loadbalancer.server.port=16686
+#      - traefik.http.routers.jaeger.rule=Host(`jaeger.leadmarket.io`)
+#      - traefik.http.routers.jaeger.tls=true
+#      - traefik.http.routers.jaeger.entrypoints=https
+#    networks:
+#      - dev-leadmarket-network
+#    restart: unless-stopped
   grafana:
     environment:
       - GF_PATHS_PROVISIONING=/etc/grafana/provisioning
@@ -90,46 +90,51 @@ services:
     image: grafana/grafana:latest
     labels:
       - traefik.enable=true
-      - traefik.http.routers.grafana.rule=Host(`grafana.o10r.io`)
+      - traefik.http.routers.grafana.rule=Host(`grafana.leadmarket.io`)
       - traefik.http.routers.grafana.tls=true
       - traefik.http.routers.grafana.entrypoints=https
     restart: unless-stopped
     networks:
-      - dev-o10r-network
+      - dev-leadmarket-network
   loki:
     image: grafana/loki:latest
     command: -config.file=/etc/loki/local-config.yaml
     restart: unless-stopped
     networks:
-      - dev-o10r-network
-  # Tempo runs as user 10001, and docker compose creates the volume as root.
-  # As such, we need to chown the volume in order for Tempo to start correctly.
-  init-tempo:
-    image: &tempoImage grafana/tempo:latest
-    user: root
-    entrypoint:
-      - "chown"
-      - "10001:10001"
-      - "/var/tempo"
-    volumes:
-      - ./tempo-data:/var/tempo
-    restart: unless-stopped
-    networks:
-      - dev-o10r-network
-  tempo:
-    image: *tempoImage
-    command: [ "-config.file=/etc/tempo.yaml" ]
-    volumes:
-      - ./tempo.yaml:/etc/tempo.yaml
-      - ./tempo-data:/var/tempo
-    depends_on:
-      - init-tempo
-    restart: unless-stopped
-    networks:
-      - dev-o10r-network
+      - dev-leadmarket-network
 
+#  minio:
+#    image: minio/minio:latest
+#    environment:
+#      - MINIO_ACCESS_KEY=tempo
+#      - MINIO_SECRET_KEY=supersecret
+#    expose:
+#      - 9001
+#    entrypoint:
+#      - sh
+#      - -euc
+#      - mkdir -p /data/tempo && minio server /data --console-address ':9001'
+#    networks:
+#      - dev-leadmarket-network
+
+  # 🔥 Tempo (single-binary mode)
+  tempo:
+    image: grafana/tempo:latest
+    command: [ "-config.file=/etc/tempo.yaml", "-target=all" ]
+    volumes:
+      - ./tempo.yaml:/etc/tempo.yaml:ro
+      - tempo-data:/var/tempo
+    expose:
+      - 4317
+    networks:
+      - dev-leadmarket-network
+    restart: unless-stopped
+
+volumes:
+  tempo-data:
+  minio-data:
 
 networks:
-  dev-o10r-network:
-    name: dev-o10r-network
+  dev-leadmarket-network:
+    name: dev-leadmarket-network
     external: true

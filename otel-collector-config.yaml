@@ -1,15 +1,15 @@
 receivers:
   otlp:
     protocols:
-      http:
-        endpoint: 0.0.0.0:4318
-        cors:
-          allowed_origins:
-            - "https://pp.o10r.io"
-          allowed_headers:
-            - "Content-Type"
-            - "traceparent"
-            - "tracestate"
+#      http:
+#        endpoint: 0.0.0.0:4318
+#        cors:
+#          allowed_origins:
+#            - "https://pp.o10r.io"
+#          allowed_headers:
+#            - "Content-Type"
+#            - "traceparent"
+#            - "tracestate"
       grpc:
         endpoint: 0.0.0.0:4317
 
@@ -35,10 +35,10 @@ exporters:
     endpoint: http://loki:3100/loki/api/v1/push
     tls:
       insecure: true
-  otlp/jaeger:
-    endpoint: jaeger:4317
-    tls:
-      insecure: true
+#  otlp/jaeger:
+#    endpoint: jaeger:4317
+#    tls:
+#      insecure: true
 
 service:
   pipelines:
@@ -49,8 +49,8 @@ service:
       exporters: [ prometheus, debug ]
     traces:
       receivers: [ otlp ]
-      # Send traces to jaeger via grpc otlp
-      exporters: [ otlp/jaeger, otlp/tempo, debug ]
+      # Send traces to jaeger via grpc otlp => otlp/jaeger,
+      exporters: [ otlp/tempo, debug ]
     logs:
       receivers: [ otlp ]
       # Send traces to jaeger via grpc otlp
